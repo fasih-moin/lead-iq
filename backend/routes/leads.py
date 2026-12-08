@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -11,6 +12,11 @@ from schemas import LeadCreate, LeadUpdate, LeadResponse
 from agent import qualification_agent
 
 router = APIRouter(prefix="/leads", tags=["leads"])
+
+# Vercel doesn't promise that FastAPI background tasks finish once the response
+# is sent, so a new lead could stay "pending" for good. There (or with
+# QUALIFY_INLINE=1) the lead is scored before the create request returns.
+QUALIFY_INLINE = os.getenv("QUALIFY_INLINE", "1" if os.getenv("VERCEL") else "0") == "1"
 
 
 def _lead_to_dict(lead: Lead) -> dict:
@@ -39,13 +45,17 @@ def _apply_qualification(lead_id: int, result: dict):
         if status not in ("hot", "warm", "cold"):
             status = "pending"
         lead.qualification_status = status
-        lead.qualification_score = float(result.get("weighted_total", 0))
-        breakdown = result.get("score_breakdown", {})
-        lead.score_breakdown = json.dumps(breakdown) if breakdown else None
+        if status == "pending":
+            lead.qualification_score = None
+            lead.score_breakdown = None
+            lead.qualified_at = None
+        else:
+            lead.qualification_score = float(result.get("weighted_total", 0))
+            breakdown = result.get("score_breakdown", {})
+            lead.score_breakdown = json.dumps(breakdown) if breakdown else None
+            lead.qualified_at = datetime.utcnow()
         lead.ai_reasoning = result.get("reasoning")
         lead.recommendations = result.get("recommendations")
-        if status in ("hot", "warm", "cold"):
-            lead.qualified_at = datetime.utcnow()
         lead.updated_at = datetime.utcnow()
         db.commit()
     finally:
@@ -83,7 +93,11 @@ def create_lead(
         if "UNIQUE constraint failed" in str(e) or "unique" in str(e).lower():
             raise HTTPException(status_code=400, detail="Email already exists")
         raise
-    background_tasks.add_task(_qualify_background, lead.id)
+    if QUALIFY_INLINE:
+        _qualify_background(lead.id)
+        db.refresh(lead)
+    else:
+        background_tasks.add_task(_qualify_background, lead.id)
     return lead
 
 
@@ -171,13 +185,17 @@ def requalify_lead(lead_id: int, db: Session = Depends(get_db)):
     if status not in ("hot", "warm", "cold"):
         status = "pending"
     lead.qualification_status = status
-    lead.qualification_score = float(result.get("weighted_total", 0))
-    breakdown = result.get("score_breakdown", {})
-    lead.score_breakdown = json.dumps(breakdown) if breakdown else None
+    if status == "pending":
+        lead.qualification_score = None
+        lead.score_breakdown = None
+        lead.qualified_at = None
+    else:
+        lead.qualification_score = float(result.get("weighted_total", 0))
+        breakdown = result.get("score_breakdown", {})
+        lead.score_breakdown = json.dumps(breakdown) if breakdown else None
+        lead.qualified_at = datetime.utcnow()
     lead.ai_reasoning = result.get("reasoning")
     lead.recommendations = result.get("recommendations")
-    if status in ("hot", "warm", "cold"):
-        lead.qualified_at = datetime.utcnow()
     lead.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(lead)

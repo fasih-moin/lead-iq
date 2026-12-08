@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from datetime import datetime
 
@@ -244,20 +245,31 @@ def main():
                     "company": data["company_name"],
                     "status": status,
                     "score": result.get("weighted_total", 0),
+                    "source": result.get("source", "?"),
                 }
             )
+            delay = float(os.getenv("SEED_DELAY_SEC", "6"))
             if i < len(SAMPLE_LEADS) - 1:
-                time.sleep(1)
+                print(f"  → {status} ({result.get('source', '?')}), waiting {delay}s for rate limit...")
+                time.sleep(delay)
     finally:
         db.close()
 
-    print("\n" + "=" * 60)
-    print(f"{'Company':<30} {'Status':<10} {'Score':>8}")
-    print("=" * 60)
+    print("\n" + "=" * 70)
+    print(f"{'Company':<30} {'Status':<10} {'Score':>8}  {'Source':<12}")
+    print("=" * 70)
     for r in results:
-        print(f"{r['company']:<30} {r['status']:<10} {r['score']:>8.1f}")
-    print("=" * 60)
-    print(f"Seeded {len(results)} leads successfully.")
+        print(
+            f"{r['company']:<30} {r['status']:<10} {r['score']:>8.1f}  {r.get('source', '?'):<12}"
+        )
+    print("=" * 70)
+    gemini_count = sum(1 for r in results if r.get("source") == "gemini")
+    print(f"Seeded {len(results)} leads — {gemini_count} qualified via Gemini AI.")
+    if gemini_count < len(results):
+        print(
+            "Some leads stayed pending (rate limit). Wait 2 min, then run:\n"
+            "  python requalify_pending.py"
+        )
 
 
 if __name__ == "__main__":

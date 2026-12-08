@@ -128,8 +128,13 @@ export default function LeadDetail() {
             <h3 className="flex items-center gap-2 font-heading font-semibold text-electric mb-3">
               <Sparkles className="w-5 h-5" /> AI Qualification Analysis
             </h3>
+            {status === 'pending' && lead.ai_reasoning?.includes('429') && (
+              <div className="mb-3 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2 text-sm text-amber">
+                Gemini rate limit hit — wait 1–2 minutes, then click Re-Qualify with AI below.
+              </div>
+            )}
             <p className="text-gray-300 leading-relaxed whitespace-pre-wrap">
-              {lead.ai_reasoning || 'No analysis available yet.'}
+              {lead.ai_reasoning || 'Qualification in progress…'}
             </p>
           </div>
 

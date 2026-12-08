@@ -1,7 +1,11 @@
 import axios from 'axios'
 
+// Backend origin, e.g. https://leadiq-api.vercel.app (no trailing /api/v1).
+// Set VITE_API_URL in the frontend's Vercel project; Vite bakes it in at build time.
+const API_ORIGIN = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '')
+
 const client = axios.create({
-  baseURL: 'http://localhost:8000/api/v1',
+  baseURL: `${API_ORIGIN}/api/v1`,
   headers: {
     'Content-Type': 'application/json',
   },
